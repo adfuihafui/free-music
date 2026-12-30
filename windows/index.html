@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>免费听歌</title>
+<style>
+body{font-family:"Microsoft YaHei",system-ui,sans-serif;margin:0;background:#14161c;color:#eee}
+header{padding:16px 20px 8px}h1{margin:0;font-size:22px}
+.bar{display:flex;gap:8px;padding:10px 20px;flex-wrap:wrap}
+input{flex:1;min-width:220px;padding:10px 12px;border-radius:8px;border:1px solid #444;background:#1e212b;color:#eee;font-size:15px}
+button{padding:9px 14px;border-radius:8px;border:1px solid #444;background:#262a36;color:#eee;cursor:pointer;font-size:14px}
+button:hover{background:#313747}button.on{background:#c2497a;border-color:#c2497a}
+#note{padding:4px 20px;color:#aab;white-space:pre-line;font-size:13px;min-height:18px}
+#cands{padding:0 20px}#cands button{margin:4px 6px 4px 0}
+ul{list-style:none;margin:8px 0 110px;padding:0 12px}
+li{padding:10px 12px;border-radius:8px;cursor:pointer;display:flex;justify-content:space-between;gap:12px}
+li:hover{background:#1e212b}li.playing{background:#2a2130;outline:1px solid #c2497a}
+.t{font-size:15px}.s{color:#99a;font-size:12px;margin-top:2px}.q{color:#8fd0a8;font-size:12px;white-space:nowrap;text-align:right}
+.irr{opacity:.55}
+#player{position:fixed;left:0;right:0;bottom:0;background:#1a1d26;border-top:1px solid #333;padding:10px 16px}
+#now{font-size:14px;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+audio{width:100%}
+.row{display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap}
+#err{color:#ff9a9a;font-size:12px}
+</style></head><body>
+<header><h1>免费听歌</h1></header>
+<div class="bar">
+<input id="q" placeholder="搜歌名/歌手，或输入一小段歌词找歌（试试：霉霉 / 比伯的beautyandbeat / 肖邦）">
+<button id="go">搜索</button>
+</div>
+<div class="bar">
+<button id="home">热门推荐</button>
+<button id="favs">我的收藏</button>
+<button id="hist">最近播放</button>
+<button id="quality">高音质优先</button>
+</div>
+<div id="note">加载热门推荐…</div>
+<div id="cands"></div>
+<ul id="list"></ul>
+<div id="player">
+<div id="now">未播放</div>
+<audio id="audio" controls></audio>
+<div class="row">
+<button id="prev">上一首</button><button id="next">下一首</button>
+<button id="fav">收藏当前</button><span id="err"></span>
+</div></div>
+<script>
+const $=id=>document.getElementById(id);
+const SRC={audius:"Audius",archive:"Archive",ccmixter:"ccMixter",openverse:"Openverse",wikimedia:"Wikimedia",hearthis:"hearthis"};
+let shown=[],queue=[],qi=-1,dataSaver=false;
+const store={
+ get(k){try{return JSON.parse(localStorage.getItem(k)||"[]")}catch(e){return[]}},
+ set(k,v){localStorage.setItem(k,JSON.stringify(v))}
+};
+function dur(s){return s>0?Math.floor(s/60)+":"+String(s%60).padStart(2,"0"):"--:--"}
+function render(songs,note){
+ shown=songs;$("note").textContent=note||"";
+ const ul=$("list");ul.innerHTML="";
+ songs.forEach((s,i)=>{
+  const li=document.createElement("li");
+  if(s.maybeIrrelevant)li.className="irr";
+  li.innerHTML=`<div><div class="t"></div><div class="s"></div></div><div class="q"></div>`;
+  li.querySelector(".t").textContent=s.title||"(无标题)";
+  li.querySelector(".s").textContent=`${s.author||""} · ${SRC[s.source]||s.source} · ${dur(s.durationSec)}${s.maybeIrrelevant?" · 可能无关":""}`;
+  li.querySelector(".q").textContent=s.quality||"";
+  li.onclick=()=>{queue=shown.slice();play(i)};
+  ul.appendChild(li);
+ });
+}
+function streamOf(s){return (dataSaver&&s.altStreamUrl)?s.altStreamUrl:s.streamUrl}
+function play(i){
+ if(i<0||i>=queue.length)return;
+ qi=i;const s=queue[i],a=$("audio");
+ $("err").textContent="";
+ $("now").textContent=`▶ ${s.title} · ${s.author} · ${SRC[s.source]||s.source} · ${(dataSaver&&s.altQuality)?s.altQuality:s.quality}`;
+ a.src="/api/stream?u="+encodeURIComponent(streamOf(s));
+ a.play().catch(e=>{$("err").textContent="播放失败："+e.message});
+ document.querySelectorAll("li").forEach((li,j)=>li.classList.toggle("playing",shown[j]&&shown[j].key===s.key));
+ let h=store.get("history").filter(x=>x.key!==s.key);h.unshift(s);
+ store.set("history",h.slice(0,50));
+}
+$("audio").addEventListener("ended",()=>play(qi+1));
+$("audio").addEventListener("error",()=>{
+ const s=queue[qi];if(!s)return;
+ $("err").textContent="这首播放失败（源站或格式问题），已自动跳下一首。";
+ setTimeout(()=>play(qi+1),800);
+});
+$("next").onclick=()=>play(qi+1);
+$("prev").onclick=()=>play(qi-1);
+$("fav").onclick=()=>{
+ const s=queue[qi];if(!s)return;
+ let f=store.get("favorites");
+ if(f.some(x=>x.key===s.key)){f=f.filter(x=>x.key!==s.key);$("err").textContent="已取消收藏"}
+ else{f.unshift(s);$("err").textContent="已收藏"}
+ store.set("favorites",f);
+};
+$("quality").onclick=()=>{
+ dataSaver=!dataSaver;
+ $("quality").textContent=dataSaver?"流畅省流量":"高音质优先";
+ $("quality").classList.toggle("on",dataSaver);
+ $("note").textContent=dataSaver?"已切换流畅省流量（有备链的歌用低码率）":"已切换高音质优先";
+};
+async function searchDirect(q,prefix){
+ $("note").textContent="搜索中…";$("cands").innerHTML="";
+ try{
+  const r=await(await fetch("/api/search?q="+encodeURIComponent(q))).json();
+  render(r.songs,(prefix||"")+"理解为："+r.understood+"\n"+r.qualityNote);
+ }catch(e){$("note").textContent="搜索失败："+e.message}
+}
+async function doSearch(){
+ const q=$("q").value.trim();if(!q)return;
+ const han=(q.match(/[\u4e00-\u9fff]/g)||[]).length;
+ const lyric=han>=6||(q.length>=12&&q.includes(" "));
+ if(!lyric)return searchDirect(q);
+ $("note").textContent="像是一段歌词，正在按歌词找候选歌曲…";$("cands").innerHTML="";
+ try{
+  const c=await(await fetch("/api/lyrics?q="+encodeURIComponent(q))).json();
+  if(!c.length)return searchDirect(q,"歌词源没找到候选，已按原关键词搜索。\n");
+  $("note").textContent=`按歌词找到 ${c.length} 首候选，点一首用六个免费源找可播版本。`;
+  c.forEach(x=>{
+   const b=document.createElement("button");
+   b.textContent=x.title+" · "+x.artist;
+   b.onclick=()=>searchDirect((x.artist+" "+x.title).trim(),`歌词候选：${x.title} · ${x.artist}\n`);
+   $("cands").appendChild(b);
+  });
+ }catch(e){searchDirect(q)}
+}
+$("go").onclick=doSearch;
+$("q").addEventListener("keydown",e=>{if(e.key==="Enter")doSearch()});
+$("home").onclick=async()=>{
+ $("note").textContent="加载热门推荐…";$("cands").innerHTML="";
+ try{
+  const s=await(await fetch("/api/home")).json();
+  render(s,s.length?"热门推荐 · Audius 热门 + Archive 精选 + ccMixter 热门":"热门加载失败，检查网络后搜一首试试。");
+ }catch(e){$("note").textContent="热门加载失败："+e.message}
+};
+$("favs").onclick=()=>{const f=store.get("favorites");render(f,f.length?`我的收藏 · ${f.length} 首`:"我的收藏还是空的")};
+$("hist").onclick=()=>{const h=store.get("history");render(h,h.length?`最近播放 · ${h.length} 首`:"最近播放还是空的")};
+$("home").click();
+</script></body></html>
